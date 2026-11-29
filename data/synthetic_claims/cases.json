@@ -1,0 +1,50 @@
+[
+  {
+    "case_id": "CASE-001",
+    "policy_id": "POL-TX-1001",
+    "incident_date": "2026-05-12",
+    "incident_city": "Dallas",
+    "peril": "Collision",
+    "loss_amount_dollars": 4500.00,
+    "deductible_dollars": 500.00,
+    "coverage_limit_dollars": 50000.00,
+    "is_valid": true,
+    "validation_notes": []
+  },
+  {
+    "case_id": "CASE-002",
+    "policy_id": "POL-OH-2002",
+    "incident_date": "2026-06-01",
+    "incident_city": "Columbus",
+    "peril": "Vandalism",
+    "loss_amount_dollars": 300.00,
+    "deductible_dollars": 500.00,
+    "coverage_limit_dollars": 50000.00,
+    "is_valid": true,
+    "validation_notes": ["Loss amount is less than policy deductible"]
+  },
+  {
+    "case_id": "CASE-003",
+    "policy_id": "POL-FL-3003",
+    "incident_date": "2026-06-15",
+    "incident_city": null,
+    "peril": "Water",
+    "loss_amount_dollars": -1000.00,
+    "deductible_dollars": 500.00,
+    "coverage_limit_dollars": 50000.00,
+    "is_valid": false,
+    "validation_notes": ["Negative loss amount", "Missing incident city"]
+  },
+  {
+    "case_id": "CASE-004",
+    "policy_id": "POL-IL-4004",
+    "incident_date": "2026-07-20",
+    "incident_city": "Chicago",
+    "peril": "Fire",
+    "loss_amount_dollars": 80000.00,
+    "deductible_dollars": 1000.00,
+    "coverage_limit_dollars": 50000.00,
+    "is_valid": true,
+    "validation_notes": ["Loss exceeds coverage limit; payout capped"]
+  }
+]

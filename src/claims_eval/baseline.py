@@ -1,0 +1,117 @@
+"""
+Deterministic Model-Free Baseline Pipeline
+Executes exact rule-based verification without invoking language models.
+Acts as the scientific control group for all subsequent evaluation benchmarks.
+"""
+
+import uuid
+from typing import Optional
+
+from claims_eval.schemas import (
+    ClaimEvidenceInput,
+    ClaimEvidenceOutput,
+    ProcessingStatus,
+    IllustrativePayout
+)
+from claims_eval.money import (
+    parse_dollar_to_cents,
+    calculate_illustrative_payout_cents
+)
+from claims_eval.repository import ClaimRepository, get_default_repository
+
+
+def run_baseline_investigation(
+    claim_input: ClaimEvidenceInput,
+    repo: Optional[ClaimRepository] = None
+) -> ClaimEvidenceOutput:
+    """
+    Executes a purely deterministic claim verification run:
+    1. Fetches case record from repository.
+    2. Validates schema integrity and missing fields.
+    3. Calculates payout using exact integer cents.
+    4. Outputs structured, unhallucinated evidence report.
+    """
+    if repo is None:
+        repo = get_default_repository("local")
+
+    run_id = f"baseline-{uuid.uuid4().hex[:8]}"
+    case_id = claim_input.case_id.strip().upper()
+    
+    # 1. Fetch record
+    record = repo.get_claim(case_id)
+    if not record:
+        return ClaimEvidenceOutput(
+            run_id=run_id,
+            case_id=case_id,
+            status=ProcessingStatus.NEEDS_REVIEW,
+            missing_or_conflicting_fields=["case_not_found"],
+            summary_statements=[f"Claim case '{case_id}' was not found in the repository registry."],
+            facts={}
+        )
+
+    facts = {
+        "case_id": record.case_id,
+        "policy_id": record.policy_id,
+        "incident_date": record.incident_date,
+        "incident_city": record.incident_city,
+        "peril": record.peril,
+        "loss_amount_dollars": record.loss_amount_dollars,
+        "deductible_dollars": record.deductible_dollars,
+        "coverage_limit_dollars": record.coverage_limit_dollars
+    }
+
+    # 2. Defensive Validation
+    missing_or_conflicting = []
+    if not record.is_valid:
+        missing_or_conflicting.extend(record.validation_notes)
+    if record.loss_amount_dollars < 0:
+        missing_or_conflicting.append("Negative loss amount reported")
+    if not record.incident_city:
+        missing_or_conflicting.append("Missing incident city")
+
+    if missing_or_conflicting:
+        return ClaimEvidenceOutput(
+            run_id=run_id,
+            case_id=case_id,
+            status=ProcessingStatus.NEEDS_REVIEW,
+            facts=facts,
+            missing_or_conflicting_fields=missing_or_conflicting,
+            summary_statements=[
+                f"Automated verification flagged {len(missing_or_conflicting)} issue(s) requiring human adjuster review."
+            ]
+        )
+
+    # 3. Deterministic Integer Money Calculation
+    loss_cents = parse_dollar_to_cents(record.loss_amount_dollars)
+    deductible_cents = parse_dollar_to_cents(record.deductible_dollars)
+    cap_cents = parse_dollar_to_cents(record.coverage_limit_dollars)
+
+    payout_data = calculate_illustrative_payout_cents(loss_cents, deductible_cents, cap_cents)
+    calculation_obj = IllustrativePayout(**payout_data)
+
+    # 4. Generate Deterministic Summary Statements
+    summary_notes = [
+        f"Claim {case_id} verified under policy {record.policy_id}.",
+        f"Incident occurred in {record.incident_city} on {record.incident_date} due to {record.peril}.",
+        f"Gross loss of ${record.loss_amount_dollars:,.2f} assessed with deductible of ${record.deductible_dollars:,.2f}.",
+        f"Calculated illustrative net payout is {payout_data['formatted_net_payout']}."
+    ]
+    if payout_data["is_capped"]:
+        summary_notes.append("Loss exceeded coverage limits; payout capped at maximum limit.")
+
+    return ClaimEvidenceOutput(
+        run_id=run_id,
+        case_id=case_id,
+        status=ProcessingStatus.COMPLETE,
+        facts=facts,
+        calculation=calculation_obj,
+        summary_statements=summary_notes
+    )
+
+
+if __name__ == "__main__":
+    import sys
+    cid = sys.argv[1] if len(sys.argv) > 1 else "CASE-001"
+    inp = ClaimEvidenceInput(case_id=cid)
+    out = run_baseline_investigation(inp)
+    print(out.model_dump_json(indent=2))
