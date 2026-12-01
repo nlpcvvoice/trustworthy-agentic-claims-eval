@@ -112,6 +112,12 @@ def run_baseline_investigation(
 if __name__ == "__main__":
     import sys
     cid = sys.argv[1] if len(sys.argv) > 1 else "CASE-001"
-    inp = ClaimEvidenceInput(case_id=cid)
-    out = run_baseline_investigation(inp)
-    print(out.model_dump_json(indent=2))
+    mode = sys.argv[2] if len(sys.argv) > 2 else "local"
+    repo = get_default_repository(mode)
+    try:
+        inp = ClaimEvidenceInput(case_id=cid)
+        out = run_baseline_investigation(inp, repo=repo)
+        print(out.model_dump_json(indent=2))
+    finally:
+        if hasattr(repo, "close"):
+            repo.close()
