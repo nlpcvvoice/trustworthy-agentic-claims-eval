@@ -8,11 +8,18 @@ Verified in local Python 3.10 virtual environment (`Venv`).
 | :--- | :--- | :--- |
 | `mcp` | `2.3.0` | Official Anthropic Model Context Protocol SDK (`stdio` & `sse` transports) |
 | `pydantic` | `2.14.4` | Strict schema validation, constraints, and JSON Schema generation |
+| `langgraph` | `1.2.24` | Controlled `StateGraph` orchestration and conditional routing |
+| `langchain-openai` | `1.7.4` | OpenAI-compatible `ChatOpenAI` client for BYOK endpoints |
+| `langfuse` | `4.18.0` | Self-hosted LLMOps observability and LangGraph callback tracing |
 | `snowflake-connector-python` | `4.8.0` | Snowflake Data Cloud repository connector |
 | `databricks-sql-connector` | `4.9.0` | Databricks Lakehouse SQL connector |
 | `starlette` / `uvicorn` | `1.7.0` / `0.54.0` | ASGI server stack backing MCP SSE endpoints on Cloud Run |
 
-## 2. Verified `mcp 2.3.0` Import Paths & Rules
+## 2. Verified `mcp 2.3.0` & `langfuse 4.18.0` Import Paths & Rules
+
+- **Langfuse Callback (`langfuse 4.18.0`)**:
+  - Import: `from langfuse.langchain import CallbackHandler` (requires `langchain` installed alongside `langgraph`).
+  - Initialization: Initialize `Langfuse(public_key=..., secret_key=..., host=...)` or populate `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST` env vars before instantiating `CallbackHandler()`. Call `langfuse.flush()` at workflow end so spans are transmitted immediately.
 
 - **Server Class**: `from mcp.server.mcpserver import MCPServer`
   - Note: In `mcp 2.3.0`, `MCPServer` replaces legacy `FastMCP`.

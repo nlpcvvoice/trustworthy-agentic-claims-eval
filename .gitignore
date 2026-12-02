@@ -49,6 +49,8 @@ Venv/
 scripts/
 reference/
 GitHubPAT/
+LangFuse*
+langfuse_config.json
 snowflake_token
 databricks_token
 service_account*.json

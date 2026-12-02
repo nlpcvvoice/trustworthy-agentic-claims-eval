@@ -5,19 +5,62 @@ Acts as the scientific control group for all subsequent evaluation benchmarks.
 """
 
 import uuid
-from typing import Optional
+from typing import Any, Dict, List, Optional
 
 from claims_eval.schemas import (
     ClaimEvidenceInput,
     ClaimEvidenceOutput,
     ProcessingStatus,
-    IllustrativePayout
+    IllustrativePayout,
+    SyntheticClaimRecord,
 )
 from claims_eval.money import (
     parse_dollar_to_cents,
     calculate_illustrative_payout_cents
 )
 from claims_eval.repository import ClaimRepository, get_default_repository
+
+
+def extract_claim_facts(record: SyntheticClaimRecord) -> Dict[str, Any]:
+    """Extracts deterministic structured facts from a claim record."""
+    return {
+        "case_id": record.case_id,
+        "policy_id": record.policy_id,
+        "incident_date": record.incident_date,
+        "incident_city": record.incident_city,
+        "peril": record.peril,
+        "loss_amount_dollars": record.loss_amount_dollars,
+        "deductible_dollars": record.deductible_dollars,
+        "coverage_limit_dollars": record.coverage_limit_dollars,
+    }
+
+
+def validate_claim_record(record: SyntheticClaimRecord) -> List[str]:
+    """Runs deterministic defensive checks before any monetary calculation."""
+    issues: List[str] = []
+    if not record.is_valid:
+        issues.extend(record.validation_notes)
+    if record.loss_amount_dollars < 0:
+        issues.append("Negative loss amount reported")
+    if not record.incident_city:
+        issues.append("Missing incident city")
+    return issues
+
+
+def format_deterministic_summary(
+    record: SyntheticClaimRecord,
+    payout_data: Dict[str, Any],
+) -> List[str]:
+    """Produces strictly deterministic template summary statements without an LLM."""
+    summary_notes = [
+        f"Claim {record.case_id} verified under policy {record.policy_id}.",
+        f"Incident occurred in {record.incident_city} on {record.incident_date} due to {record.peril}.",
+        f"Gross loss of ${record.loss_amount_dollars:,.2f} assessed with deductible of ${record.deductible_dollars:,.2f}.",
+        f"Calculated illustrative net payout is {payout_data['formatted_net_payout']}.",
+    ]
+    if payout_data["is_capped"]:
+        summary_notes.append("Loss exceeded coverage limits; payout capped at maximum limit.")
+    return summary_notes
 
 
 def run_baseline_investigation(
@@ -49,25 +92,10 @@ def run_baseline_investigation(
             facts={}
         )
 
-    facts = {
-        "case_id": record.case_id,
-        "policy_id": record.policy_id,
-        "incident_date": record.incident_date,
-        "incident_city": record.incident_city,
-        "peril": record.peril,
-        "loss_amount_dollars": record.loss_amount_dollars,
-        "deductible_dollars": record.deductible_dollars,
-        "coverage_limit_dollars": record.coverage_limit_dollars
-    }
+    facts = extract_claim_facts(record)
 
     # 2. Defensive Validation
-    missing_or_conflicting = []
-    if not record.is_valid:
-        missing_or_conflicting.extend(record.validation_notes)
-    if record.loss_amount_dollars < 0:
-        missing_or_conflicting.append("Negative loss amount reported")
-    if not record.incident_city:
-        missing_or_conflicting.append("Missing incident city")
+    missing_or_conflicting = validate_claim_record(record)
 
     if missing_or_conflicting:
         return ClaimEvidenceOutput(
@@ -90,14 +118,7 @@ def run_baseline_investigation(
     calculation_obj = IllustrativePayout(**payout_data)
 
     # 4. Generate Deterministic Summary Statements
-    summary_notes = [
-        f"Claim {case_id} verified under policy {record.policy_id}.",
-        f"Incident occurred in {record.incident_city} on {record.incident_date} due to {record.peril}.",
-        f"Gross loss of ${record.loss_amount_dollars:,.2f} assessed with deductible of ${record.deductible_dollars:,.2f}.",
-        f"Calculated illustrative net payout is {payout_data['formatted_net_payout']}."
-    ]
-    if payout_data["is_capped"]:
-        summary_notes.append("Loss exceeded coverage limits; payout capped at maximum limit.")
+    summary_notes = format_deterministic_summary(record, payout_data)
 
     return ClaimEvidenceOutput(
         run_id=run_id,
