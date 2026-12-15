@@ -18,7 +18,8 @@ from claims_eval.money import (
     parse_dollar_to_cents,
     calculate_illustrative_payout_cents
 )
-from claims_eval.repository import ClaimRepository, get_default_repository
+from claims_eval.repository import ClaimRepository, SnowflakeClaimRepository, get_default_repository
+from claims_eval.retrieval import PolicyRetriever, get_default_retriever
 
 
 def extract_claim_facts(record: SyntheticClaimRecord) -> Dict[str, Any]:
@@ -26,6 +27,8 @@ def extract_claim_facts(record: SyntheticClaimRecord) -> Dict[str, Any]:
     return {
         "case_id": record.case_id,
         "policy_id": record.policy_id,
+        "policy_form": record.policy_form,
+        "jurisdiction": record.jurisdiction,
         "incident_date": record.incident_date,
         "incident_city": record.incident_city,
         "peril": record.peril,
@@ -65,17 +68,21 @@ def format_deterministic_summary(
 
 def run_baseline_investigation(
     claim_input: ClaimEvidenceInput,
-    repo: Optional[ClaimRepository] = None
+    repo: Optional[ClaimRepository] = None,
+    retriever: Optional[PolicyRetriever] = None,
 ) -> ClaimEvidenceOutput:
     """
     Executes a purely deterministic claim verification run:
     1. Fetches case record from repository.
     2. Validates schema integrity and missing fields.
     3. Calculates payout using exact integer cents.
-    4. Outputs structured, unhallucinated evidence report.
+    4. Retrieves metadata-filtered policy citations via shared BM25 retriever.
+    5. Outputs structured, unhallucinated evidence report.
     """
     if repo is None:
         repo = get_default_repository("local")
+    if retriever is None:
+        retriever = get_default_retriever("snowflake" if isinstance(repo, SnowflakeClaimRepository) else "local")
 
     run_id = f"baseline-{uuid.uuid4().hex[:8]}"
     case_id = claim_input.case_id.strip().upper()
@@ -93,6 +100,15 @@ def run_baseline_investigation(
         )
 
     facts = extract_claim_facts(record)
+    query_text = f"{record.peril} {claim_input.question or ''}".strip()
+    retrieved = retriever.search(
+        query=query_text,
+        policy_form=record.policy_form,
+        jurisdiction=record.jurisdiction,
+        incident_date=record.incident_date,
+        top_k=2,
+    )
+    citations = [c.citation_id for c in retrieved]
 
     # 2. Defensive Validation
     missing_or_conflicting = validate_claim_record(record)
@@ -103,6 +119,7 @@ def run_baseline_investigation(
             case_id=case_id,
             status=ProcessingStatus.NEEDS_REVIEW,
             facts=facts,
+            citations=citations,
             missing_or_conflicting_fields=missing_or_conflicting,
             summary_statements=[
                 f"Automated verification flagged {len(missing_or_conflicting)} issue(s) requiring human adjuster review."
@@ -126,6 +143,7 @@ def run_baseline_investigation(
         status=ProcessingStatus.COMPLETE,
         facts=facts,
         calculation=calculation_obj,
+        citations=citations,
         summary_statements=summary_notes
     )
 

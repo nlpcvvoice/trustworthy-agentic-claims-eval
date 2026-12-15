@@ -45,6 +45,10 @@ class LocalJsonClaimRepository(ClaimRepository):
             raw_cases = json.load(f)
             
         for item in raw_cases:
+            if not item.get("jurisdiction") and item.get("policy_id"):
+                parts = str(item["policy_id"]).split("-")
+                if len(parts) >= 2 and len(parts[1]) == 2:
+                    item = {**item, "jurisdiction": parts[1].upper()}
             record = SyntheticClaimRecord(**item)
             self._cache[record.case_id] = record
 
@@ -100,7 +104,8 @@ class SnowflakeClaimRepository(ClaimRepository):
                    COALESCE(incident_type, 'Collision') as peril,
                    gross_claim_amount,
                    deductible,
-                   50000.0 as coverage_limit
+                   50000.0 as coverage_limit,
+                   policy_state
             FROM V_FRAUD_RISK_ANALYTICS
             WHERE claim_id = %s;
             """
@@ -111,6 +116,7 @@ class SnowflakeClaimRepository(ClaimRepository):
             return SyntheticClaimRecord(
                 case_id=row[0],
                 policy_id=row[1] or f"POL-{row[0]}",
+                jurisdiction=row[8] if len(row) > 8 else None,
                 incident_date=row[2],
                 incident_city=row[3],
                 peril=row[4],

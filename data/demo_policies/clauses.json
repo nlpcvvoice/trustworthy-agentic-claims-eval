@@ -1,0 +1,98 @@
+[
+  {
+    "document_id": "POL-TX-AUTO-2026",
+    "section_id": "SEC-2.1",
+    "policy_form": "AUTO-STANDARD",
+    "jurisdiction": "TX",
+    "effective_from": "2026-01-01",
+    "effective_to": "2026-12-31",
+    "version": "v2.0",
+    "peril": "Collision",
+    "title": "Texas Collision Loss Assessment and Deductible Application",
+    "text": "For covered collision losses occurring in Texas during the 2026 policy term, illustrative settlement equals verified gross repair loss minus the stated deductible, subject to the policy coverage cap. All monetary calculations must remain bounded above zero cents."
+  },
+  {
+    "document_id": "POL-TX-AUTO-2026",
+    "section_id": "SEC-4.3",
+    "policy_form": "AUTO-STANDARD",
+    "jurisdiction": "TX",
+    "effective_from": "2026-01-01",
+    "effective_to": "2026-12-31",
+    "version": "v2.0",
+    "peril": "All",
+    "title": "Texas Mandatory Adjuster Review Escalation Triggers",
+    "text": "Any Texas claim exhibiting missing incident location metadata, negative reported loss amounts, or unresolved documentation conflicts must immediately pause automated calculation and escalate to NEEDS_REVIEW for licensed adjuster verification."
+  },
+  {
+    "document_id": "POL-TX-AUTO-2024",
+    "section_id": "SEC-2.1-EXPIRED",
+    "policy_form": "AUTO-STANDARD",
+    "jurisdiction": "TX",
+    "effective_from": "2024-01-01",
+    "effective_to": "2025-12-31",
+    "version": "v1.0",
+    "peril": "Collision",
+    "title": "Legacy 2024-2025 Texas Collision Terms (Expired)",
+    "text": "Under superseded 2024-2025 Texas collision terms, collision damage deductibles applied a flat 1000 dollar surcharge and excluded glass breakage. This legacy section is expired and invalid for 2026 loss dates."
+  },
+  {
+    "document_id": "POL-TX-AUTO-2027",
+    "section_id": "SEC-2.1-FUTURE",
+    "policy_form": "AUTO-STANDARD",
+    "jurisdiction": "TX",
+    "effective_from": "2027-01-01",
+    "effective_to": "2027-12-31",
+    "version": "v3.0",
+    "peril": "Collision",
+    "title": "Upcoming 2027 Texas Collision Rider (Not Yet Effective)",
+    "text": "Effective January 1, 2027, Texas standard auto policies introduce an optional zero-deductible first-accident collision waiver. This provision does not govern losses occurring in 2026."
+  },
+  {
+    "document_id": "POL-CA-AUTO-2026",
+    "section_id": "SEC-2.1-CA",
+    "policy_form": "AUTO-STANDARD",
+    "jurisdiction": "CA",
+    "effective_from": "2026-01-01",
+    "effective_to": "2026-12-31",
+    "version": "v2.0",
+    "peril": "Collision",
+    "title": "California Collision Waiver Endorsement",
+    "text": "Applicable solely to vehicles garaged and registered in California for 2026 collision losses. Uninsured motorist collision deductible waiver applies when the at-fault driver is identified."
+  },
+  {
+    "document_id": "POL-TX-COMM-2026",
+    "section_id": "SEC-5.1-COMM",
+    "policy_form": "AUTO-COMMERCIAL",
+    "jurisdiction": "TX",
+    "effective_from": "2026-01-01",
+    "effective_to": "2026-12-31",
+    "version": "v2.0",
+    "peril": "Collision",
+    "title": "Texas Commercial Fleet Collision Schedule",
+    "text": "Governs commercial fleet vehicles insured under AUTO-COMMERCIAL schedules in Texas. Heavy commercial cargo losses carry separate per-occurrence limits and are inapplicable to personal AUTO-STANDARD claims."
+  },
+  {
+    "document_id": "POL-OH-AUTO-2026",
+    "section_id": "SEC-3.1",
+    "policy_form": "AUTO-STANDARD",
+    "jurisdiction": "OH",
+    "effective_from": "2026-01-01",
+    "effective_to": "2026-12-31",
+    "version": "v2.0",
+    "peril": "Collision",
+    "title": "Ohio Collision and Vandalism Deductible Verification",
+    "text": "For 2026 Ohio standard auto claims involving single-vehicle collision, multi-vehicle collision, or vandalism, net payout cannot exceed the stated coverage limit and drops to zero dollars when gross loss falls below the deductible."
+  },
+  {
+    "document_id": "POL-IL-AUTO-2026",
+    "section_id": "SEC-6.2",
+    "policy_form": "AUTO-STANDARD",
+    "jurisdiction": "IL",
+    "effective_from": "2026-01-01",
+    "effective_to": "2026-12-31",
+    "version": "v2.0",
+    "peril": "Fire",
+    "title": "Illinois Comprehensive Fire Cap and Limit Clause",
+    "text": "For Illinois comprehensive fire losses during 2026, once gross verified fire damage minus deductible exceeds the applicable coverage limit, the illustrative payout is strictly capped at the policy maximum limit."
+  }
+]

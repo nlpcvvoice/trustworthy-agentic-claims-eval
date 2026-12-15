@@ -1,11 +1,14 @@
 """
-Controlled LangGraph Claims Evidence Workflow (D3)
+Controlled LangGraph Claims Evidence Workflow (D3 + D4 Policy RAG)
 Fixed state-machine routing:
-    START -> load_claim -> validate_claim -> [flag_review -> END | calculate_payout -> draft_summary -> END]
-Facts and integer-cent calculations remain strictly code-owned; LLM prose is isolated to summary_statements.
+    START -> load_claim -> validate_claim
+        -> [flag_review -> END | calculate_payout -> retrieve_policy -> draft_summary -> END]
+Facts, payout math, and policy citations remain strictly code-owned; LLM prose is isolated to summary_statements.
 """
 
 import asyncio
+import inspect
+import os
 import uuid
 from typing import Any, Callable, Dict, List, Optional, TypedDict
 
@@ -17,10 +20,15 @@ from claims_eval.baseline import (
     format_deterministic_summary,
     validate_claim_record,
 )
-from claims_eval.mcp_client import call_tool_stdio
-from claims_eval.model_client import create_langfuse_observer, generate_claim_summary
+from claims_eval.mcp_client import call_tool_sse, call_tool_stdio
+from claims_eval.model_client import (
+    create_langfuse_observer,
+    generate_claim_summary,
+    generate_langfuse_trace_id,
+)
 from claims_eval.money import calculate_illustrative_payout_cents, parse_dollar_to_cents
-from claims_eval.repository import ClaimRepository, get_default_repository
+from claims_eval.repository import ClaimRepository, SnowflakeClaimRepository, get_default_repository
+from claims_eval.retrieval import PolicyRetriever, get_default_retriever
 from claims_eval.schemas import (
     ClaimEvidenceInput,
     ClaimEvidenceOutput,
@@ -40,10 +48,13 @@ class ClaimGraphState(TypedDict):
     question: str
     backend: str
     use_mcp: bool
+    mcp_sse_url: Optional[str]
     record: Optional[SyntheticClaimRecord]
     facts: Dict[str, Any]
     missing_or_conflicting_fields: List[str]
     calculation: Optional[Dict[str, Any]]
+    retrieved_clauses: List[Dict[str, Any]]
+    citations: List[str]
     summary_statements: List[str]
     limitations: List[str]
     status: str
@@ -52,21 +63,36 @@ class ClaimGraphState(TypedDict):
 
 def build_claims_graph(
     repo: Optional[ClaimRepository] = None,
+    retriever: Optional[PolicyRetriever] = None,
     summarizer: Optional[SummarizerFn] = None,
     preferred_provider: str = "qwen",
     timeout_seconds: float = 60.0,
 ):
     """Builds and compiles the controlled LangGraph claims verification workflow."""
     active_summarizer = summarizer or (
-        lambda facts, calculation, question, callbacks=None: generate_claim_summary(
+        lambda facts, calculation, question, callbacks=None, retrieved_clauses=None: generate_claim_summary(
             facts=facts,
             calculation=calculation,
             question=question,
             timeout_seconds=timeout_seconds,
             preferred_provider=preferred_provider,
             callbacks=callbacks,
+            retrieved_clauses=retrieved_clauses,
         )
     )
+    summarizer_accepts_clauses = (
+        "retrieved_clauses" in inspect.signature(active_summarizer).parameters
+        or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD
+            for p in inspect.signature(active_summarizer).parameters.values()
+        )
+    )
+
+    def _invoke_mcp_tool(state: ClaimGraphState, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+        sse_url = state.get("mcp_sse_url")
+        if sse_url:
+            return asyncio.run(call_tool_sse(sse_url, tool_name, arguments))
+        return asyncio.run(call_tool_stdio(tool_name, arguments))
 
     def load_claim(state: ClaimGraphState) -> Dict[str, Any]:
         case_id = state["case_id"].strip().upper()
@@ -74,8 +100,10 @@ def build_claims_graph(
         record: Optional[SyntheticClaimRecord] = None
 
         if state.get("use_mcp"):
-            res = asyncio.run(
-                call_tool_stdio("get_claim_details", {"case_id": case_id, "backend": state["backend"]})
+            res = _invoke_mcp_tool(
+                state,
+                "get_claim_details",
+                {"case_id": case_id, "backend": state["backend"]},
             )
             if res.get("found") and res.get("claim"):
                 record = SyntheticClaimRecord(**res["claim"])
@@ -126,6 +154,8 @@ def build_claims_graph(
         return {
             "status": ProcessingStatus.NEEDS_REVIEW.value,
             "calculation": None,
+            "retrieved_clauses": [],
+            "citations": [],
             "summary_statements": [msg],
             "route_trace": trace,
         }
@@ -140,11 +170,10 @@ def build_claims_graph(
         cap_cents = parse_dollar_to_cents(record.coverage_limit_dollars)
 
         if state.get("use_mcp"):
-            res = asyncio.run(
-                call_tool_stdio(
-                    "calculate_payout",
-                    {"loss_cents": loss_cents, "deductible_cents": deductible_cents, "cap_cents": cap_cents},
-                )
+            res = _invoke_mcp_tool(
+                state,
+                "calculate_payout",
+                {"loss_cents": loss_cents, "deductible_cents": deductible_cents, "cap_cents": cap_cents},
             )
             payout_dict = res["calculation"]
         else:
@@ -156,20 +185,65 @@ def build_claims_graph(
             "route_trace": trace,
         }
 
+    def retrieve_policy(state: ClaimGraphState) -> Dict[str, Any]:
+        trace = list(state.get("route_trace", [])) + ["retrieve_policy"]
+        record = state["record"]
+        assert record is not None
+
+        query_text = f"{record.peril} {state.get('question', '')}".strip()
+        if state.get("use_mcp"):
+            res = _invoke_mcp_tool(
+                state,
+                "search_demo_policy",
+                {
+                    "query": query_text,
+                    "policy_form": record.policy_form,
+                    "jurisdiction": record.jurisdiction,
+                    "incident_date": record.incident_date,
+                    "top_k": 2,
+                    "backend": "snowflake" if state["backend"] == "snowflake" else "local",
+                },
+            )
+            clauses = res.get("clauses", [])
+            citations = res.get("citations", [])
+        else:
+            active_retriever = retriever or get_default_retriever(
+                "snowflake"
+                if state["backend"] == "snowflake" or isinstance(repo, SnowflakeClaimRepository)
+                else "local"
+            )
+            results = active_retriever.search(
+                query=query_text,
+                policy_form=record.policy_form,
+                jurisdiction=record.jurisdiction,
+                incident_date=record.incident_date,
+                top_k=2,
+            )
+            clauses = [r.model_dump() for r in results]
+            citations = [r.citation_id for r in results]
+
+        return {
+            "retrieved_clauses": clauses,
+            "citations": citations,
+            "route_trace": trace,
+        }
+
     def draft_summary(state: ClaimGraphState, config: RunnableConfig) -> Dict[str, Any]:
         trace = list(state.get("route_trace", [])) + ["draft_summary"]
         limitations = list(state.get("limitations", []))
         callbacks = config.get("callbacks") if config else None
 
         try:
+            kwargs: Dict[str, Any] = {"callbacks": callbacks}
+            if summarizer_accepts_clauses:
+                kwargs["retrieved_clauses"] = state.get("retrieved_clauses", [])
             statements = active_summarizer(
                 state["facts"],
                 state["calculation"],
                 state["question"],
-                callbacks=callbacks,
+                **kwargs,
             )
         except Exception as exc:
-            # Graceful fallback preserves deterministic facts & math when LLM fails or times out
             record = state["record"]
             assert record is not None and state["calculation"] is not None
             statements = format_deterministic_summary(record, state["calculation"])
@@ -187,6 +261,7 @@ def build_claims_graph(
     workflow.add_node("validate_claim", validate_claim)
     workflow.add_node("flag_review", flag_review)
     workflow.add_node("calculate_payout", calculate_payout)
+    workflow.add_node("retrieve_policy", retrieve_policy)
     workflow.add_node("draft_summary", draft_summary)
 
     workflow.add_edge(START, "load_claim")
@@ -200,7 +275,8 @@ def build_claims_graph(
         },
     )
     workflow.add_edge("flag_review", END)
-    workflow.add_edge("calculate_payout", "draft_summary")
+    workflow.add_edge("calculate_payout", "retrieve_policy")
+    workflow.add_edge("retrieve_policy", "draft_summary")
     workflow.add_edge("draft_summary", END)
 
     return workflow.compile()
@@ -210,7 +286,9 @@ def run_agent_investigation(
     claim_input: ClaimEvidenceInput,
     backend: str = "local",
     use_mcp: bool = False,
+    mcp_sse_url: Optional[str] = None,
     repo: Optional[ClaimRepository] = None,
+    retriever: Optional[PolicyRetriever] = None,
     summarizer: Optional[SummarizerFn] = None,
     preferred_provider: str = "qwen",
     enable_langfuse: bool = True,
@@ -218,8 +296,10 @@ def run_agent_investigation(
 ) -> ClaimEvidenceOutput:
     """Executes the controlled LangGraph workflow and returns a validated ClaimEvidenceOutput."""
     run_id = f"agent-{uuid.uuid4().hex[:8]}"
+    resolved_sse_url = mcp_sse_url or os.environ.get("CLAIMS_MCP_SSE_URL") or None
     compiled_graph = build_claims_graph(
         repo=repo,
+        retriever=retriever,
         summarizer=summarizer,
         preferred_provider=preferred_provider,
     )
@@ -235,10 +315,13 @@ def run_agent_investigation(
         "question": claim_input.question or "Verify claim evidence and calculate illustrative payout",
         "backend": backend,
         "use_mcp": use_mcp,
+        "mcp_sse_url": resolved_sse_url,
         "record": None,
         "facts": {},
         "missing_or_conflicting_fields": [],
         "calculation": None,
+        "retrieved_clauses": [],
+        "citations": [],
         "summary_statements": [],
         "limitations": default_limitations,
         "status": ProcessingStatus.NEEDS_REVIEW.value,
@@ -246,17 +329,23 @@ def run_agent_investigation(
     }
 
     langfuse_client = None
+    handler = None
+    trace_id: Optional[str] = None
     run_config: Dict[str, Any] = {"run_name": f"claims-eval-{initial_state['case_id']}"}
     if trace_tags:
         run_config["tags"] = trace_tags
 
     if enable_langfuse:
-        langfuse_client, handler = create_langfuse_observer()
+        generated_trace_id = generate_langfuse_trace_id()
+        langfuse_client, handler = create_langfuse_observer(trace_id=generated_trace_id)
         if handler is not None:
+            trace_id = generated_trace_id
             run_config["callbacks"] = [handler]
 
     try:
         final_state = compiled_graph.invoke(initial_state, config=run_config)
+        if handler is not None:
+            trace_id = getattr(handler, "last_trace_id", None) or trace_id
     finally:
         if langfuse_client is not None:
             try:
@@ -267,11 +356,13 @@ def run_agent_investigation(
     calc_obj = IllustrativePayout(**final_state["calculation"]) if final_state.get("calculation") else None
     return ClaimEvidenceOutput(
         run_id=run_id,
+        trace_id=trace_id,
         case_id=final_state["case_id"],
         mode="agent_workflow",
         status=ProcessingStatus(final_state["status"]),
         facts=final_state.get("facts", {}),
         calculation=calc_obj,
+        citations=final_state.get("citations", []),
         missing_or_conflicting_fields=final_state.get("missing_or_conflicting_fields", []),
         summary_statements=final_state.get("summary_statements", []),
         limitations=final_state.get("limitations", default_limitations),
@@ -286,6 +377,6 @@ if __name__ == "__main__":
     out = run_agent_investigation(
         ClaimEvidenceInput(case_id=cid),
         backend=b_end,
-        trace_tags=["d3-cli", b_end],
+        trace_tags=["d4-cli", b_end],
     )
     print(out.model_dump_json(indent=2))

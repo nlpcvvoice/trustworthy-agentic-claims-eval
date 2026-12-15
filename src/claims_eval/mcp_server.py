@@ -14,6 +14,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from claims_eval.money import calculate_illustrative_payout_cents
 from claims_eval.repository import get_default_repository
+from claims_eval.retrieval import get_default_retriever
 from claims_eval.schemas import IllustrativePayout
 
 SCHEMA_VERSION = "1.0"
@@ -84,6 +85,52 @@ def calculate_payout(
         "schema_version": SCHEMA_VERSION,
         "source": "deterministic_money_engine",
         "calculation": validated.model_dump(),
+    }
+
+
+@mcp.tool()
+def search_demo_policy(
+    query: str,
+    policy_form: str = "AUTO-STANDARD",
+    jurisdiction: Optional[str] = None,
+    incident_date: str = "2026-05-12",
+    top_k: int = 2,
+    backend: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Retrieve applicable synthetic policy clauses using strict metadata filtering and BM25.
+
+    Args:
+        query: Search query covering peril and claim context.
+        policy_form: Policy form filter (e.g. 'AUTO-STANDARD').
+        jurisdiction: Two-letter state filter (e.g. 'TX', 'OH', 'IL').
+        incident_date: Date of loss (YYYY-MM-DD) checked against effective windows.
+        top_k: Maximum number of clauses to return.
+        backend: Policy store ('local' or 'snowflake'). Defaults to CLAIMS_DEFAULT_BACKEND or 'local'.
+    """
+    clean_query = (query or "").strip()
+    if not clean_query:
+        raise ToolError("query must be a non-empty string.")
+    if top_k < 1 or top_k > 10:
+        raise ToolError("top_k must be between 1 and 10.")
+
+    selected_backend = (backend or os.environ.get("CLAIMS_DEFAULT_BACKEND", "local")).strip().lower()
+    if selected_backend not in ("local", "snowflake", "databricks"):
+        raise ToolError(f"Unsupported policy backend: '{selected_backend}'.")
+
+    retriever = get_default_retriever(selected_backend)
+    results = retriever.search(
+        query=clean_query,
+        policy_form=policy_form,
+        jurisdiction=jurisdiction,
+        incident_date=incident_date,
+        top_k=top_k,
+    )
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "source": "snowflake" if selected_backend == "snowflake" else "local",
+        "count": len(results),
+        "citations": [r.citation_id for r in results],
+        "clauses": [r.model_dump() for r in results],
     }
 
 
