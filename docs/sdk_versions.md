@@ -12,6 +12,8 @@ Verified in local Python 3.10 virtual environment (`Venv`).
 | `langchain-openai` | `1.7.4` | OpenAI-compatible `ChatOpenAI` client for BYOK endpoints |
 | `langfuse` | `4.18.0` | Self-hosted LLMOps observability and LangGraph callback tracing |
 | `ragas` | `0.4.4` | RAG quality evaluation (`Faithfulness`, `ContextPrecisionWithoutReference`) |
+| `deepeval` | `4.3.7` | Trajectory & criteria assertions (`ToolCorrectnessMetric`, `GEval`) |
+| `pytest` | `9.2.0` | Evaluation and unit test execution (`pytest-asyncio 1.5.0`) |
 | `snowflake-connector-python` | `4.8.0` | Snowflake Data Cloud repository connector |
 | `databricks-sql-connector` | `4.9.0` | Databricks Lakehouse SQL connector |
 | `starlette` / `uvicorn` | `1.7.0` / `0.54.0` | ASGI server stack backing MCP SSE endpoints on Cloud Run |

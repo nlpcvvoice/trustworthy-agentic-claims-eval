@@ -77,6 +77,7 @@ class ClaimEvidenceOutput(BaseModel):
     citations: List[str] = Field(default_factory=list)
     missing_or_conflicting_fields: List[str] = Field(default_factory=list)
     summary_statements: List[str] = Field(default_factory=list)
+    route_trace: List[str] = Field(default_factory=list)
     limitations: List[str] = Field(default_factory=lambda: [
         "Synthetic data only",
         "Deterministic illustrative calculation",

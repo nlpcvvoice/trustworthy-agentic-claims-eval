@@ -46,7 +46,8 @@ Venv/
 *credential*
 *secret*
 *audit*
-scripts/
+scripts/*
+!scripts/validate_dataset.py
 reference/
 GitHubPAT/
 LangFuse*

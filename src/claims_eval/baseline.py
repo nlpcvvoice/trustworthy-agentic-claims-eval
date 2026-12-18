@@ -96,19 +96,11 @@ def run_baseline_investigation(
             status=ProcessingStatus.NEEDS_REVIEW,
             missing_or_conflicting_fields=["case_not_found"],
             summary_statements=[f"Claim case '{case_id}' was not found in the repository registry."],
-            facts={}
+            facts={},
+            route_trace=["load_claim", "validate_claim", "flag_review"],
         )
 
     facts = extract_claim_facts(record)
-    query_text = f"{record.peril} {claim_input.question or ''}".strip()
-    retrieved = retriever.search(
-        query=query_text,
-        policy_form=record.policy_form,
-        jurisdiction=record.jurisdiction,
-        incident_date=record.incident_date,
-        top_k=2,
-    )
-    citations = [c.citation_id for c in retrieved]
 
     # 2. Defensive Validation
     missing_or_conflicting = validate_claim_record(record)
@@ -119,12 +111,23 @@ def run_baseline_investigation(
             case_id=case_id,
             status=ProcessingStatus.NEEDS_REVIEW,
             facts=facts,
-            citations=citations,
+            citations=[],
             missing_or_conflicting_fields=missing_or_conflicting,
+            route_trace=["load_claim", "validate_claim", "flag_review"],
             summary_statements=[
                 f"Automated verification flagged {len(missing_or_conflicting)} issue(s) requiring human adjuster review."
             ]
         )
+
+    query_text = f"{record.peril} {claim_input.question or ''}".strip()
+    retrieved = retriever.search(
+        query=query_text,
+        policy_form=record.policy_form,
+        jurisdiction=record.jurisdiction,
+        incident_date=record.incident_date,
+        top_k=2,
+    )
+    citations = [c.citation_id for c in retrieved]
 
     # 3. Deterministic Integer Money Calculation
     loss_cents = parse_dollar_to_cents(record.loss_amount_dollars)
@@ -144,6 +147,7 @@ def run_baseline_investigation(
         facts=facts,
         calculation=calculation_obj,
         citations=citations,
+        route_trace=["load_claim", "validate_claim", "calculate_payout", "retrieve_policy"],
         summary_statements=summary_notes
     )
 
