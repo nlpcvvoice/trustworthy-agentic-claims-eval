@@ -101,14 +101,14 @@ class TestControlledWorkflowGraph(unittest.TestCase):
     "Set RUN_LIVE_D3_TESTS=1 to run live Qwen + Snowflake + Langfuse LangGraph E2E tests",
 )
 class TestControlledWorkflowLive(unittest.TestCase):
-    def test_live_qwen_snowflake_and_langfuse_workflow(self):
+    def test_live_or_snowflake_and_langfuse_workflow(self):
         out = run_agent_investigation(
             ClaimEvidenceInput(case_id="CLM-FRAUD-0001"),
             backend="snowflake",
             use_mcp=True,
-            preferred_provider="qwen",
+            preferred_provider="or",
             enable_langfuse=True,
-            trace_tags=["d3-live-test", "snowflake", "qwen3.8-27b"],
+            trace_tags=["d3-live-test", "snowflake", "or-env"],
         )
         self.assertEqual(out.status, ProcessingStatus.COMPLETE)
         self.assertIsNotNone(out.calculation)

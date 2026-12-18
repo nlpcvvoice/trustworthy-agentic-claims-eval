@@ -5,7 +5,7 @@ import unittest
 from claims_eval.baseline import run_baseline_investigation
 from claims_eval.graph import run_agent_investigation
 from claims_eval.mcp_client import MCPToolExecutionError, call_tool_stdio
-from claims_eval.model_client import create_langfuse_observer, report_langfuse_scores
+from claims_eval.model_client import create_langfuse_observer, report_langfuse_scores, resolve_llm_credentials
 from claims_eval.ragas_eval import evaluate_rag_sample
 from claims_eval.repository import LocalJsonClaimRepository
 from claims_eval.retrieval import PolicyRetriever, get_default_retriever, tokenize_english
@@ -120,6 +120,25 @@ class TestBM25MetadataRetrieval(unittest.TestCase):
         )
         self.assertEqual(scores, {"faithfulness": 0.0, "context_precision": 0.0})
 
+    def test_resolve_or_env_credentials_from_env(self):
+        orig = {k: os.environ.get(k) for k in ("OR_BASE_URL", "OR_API_KEY", "OR_MODEL", "LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL")}
+        try:
+            for k in ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL"):
+                os.environ.pop(k, None)
+            os.environ["OR_BASE_URL"] = "http://localhost:8000/v1/"
+            os.environ["OR_API_KEY"] = "test-or-key"
+            os.environ["OR_MODEL"] = "test-model:free"
+            base_url, api_key, model_name = resolve_llm_credentials(preferred="or")
+            self.assertEqual(base_url, "http://localhost:8000/v1")
+            self.assertEqual(api_key, "test-or-key")
+            self.assertEqual(model_name, "test-model:free")
+        finally:
+            for k, val in orig.items():
+                if val is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = val
+
     def test_langfuse_score_reporting_optional_and_mocked(self):
         self.assertFalse(report_langfuse_scores(None, {"ragas_faithfulness": 1.0}))
         self.assertFalse(report_langfuse_scores("trace-123", {}))
@@ -205,9 +224,9 @@ class TestRAGASLiveEvaluation(unittest.TestCase):
             inp,
             backend="snowflake",
             use_mcp=True,
-            preferred_provider="qwen",
+            preferred_provider="or",
             enable_langfuse=True,
-            trace_tags=["d4-live-rag", "snowflake", "qwen3.8-27b"],
+            trace_tags=["d4-live-rag", "snowflake", "or-env"],
         )
         self.assertEqual(out.status, ProcessingStatus.COMPLETE)
         self.assertTrue(out.trace_id)
@@ -230,10 +249,10 @@ class TestRAGASLiveEvaluation(unittest.TestCase):
             user_input=inp.question,
             response_text=" ".join(out.summary_statements),
             retrieved_contexts=full_grounded_contexts,
-            preferred_provider="qwen",
+            preferred_provider="or",
             langfuse_trace_id=out.trace_id,
             report_to_langfuse=True,
-            langfuse_comment="D4 live RAGAS evaluation against Snowflake + Qwen",
+            langfuse_comment="D4 live RAGAS evaluation against Snowflake + OR.env LLM",
         )
         print(f" [LIVE RAGAS SCORES] faithfulness={scores['faithfulness']} context_precision={scores['context_precision']} trace_id={out.trace_id}")
         self.assertGreaterEqual(scores["context_precision"], 0.66)

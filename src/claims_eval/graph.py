@@ -65,8 +65,8 @@ def build_claims_graph(
     repo: Optional[ClaimRepository] = None,
     retriever: Optional[PolicyRetriever] = None,
     summarizer: Optional[SummarizerFn] = None,
-    preferred_provider: str = "qwen",
-    timeout_seconds: float = 60.0,
+    preferred_provider: str = "or",
+    timeout_seconds: float = 90.0,
 ):
     """Builds and compiles the controlled LangGraph claims verification workflow."""
     active_summarizer = summarizer or (
@@ -290,7 +290,7 @@ def run_agent_investigation(
     repo: Optional[ClaimRepository] = None,
     retriever: Optional[PolicyRetriever] = None,
     summarizer: Optional[SummarizerFn] = None,
-    preferred_provider: str = "qwen",
+    preferred_provider: str = "or",
     enable_langfuse: bool = True,
     trace_tags: Optional[List[str]] = None,
 ) -> ClaimEvidenceOutput:
