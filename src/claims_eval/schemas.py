@@ -75,6 +75,7 @@ class ClaimEvidenceOutput(BaseModel):
     facts: Dict[str, Any] = Field(default_factory=dict)
     calculation: Optional[IllustrativePayout] = None
     citations: List[str] = Field(default_factory=list)
+    retrieved_clauses: List[Dict[str, Any]] = Field(default_factory=list)
     missing_or_conflicting_fields: List[str] = Field(default_factory=list)
     summary_statements: List[str] = Field(default_factory=list)
     route_trace: List[str] = Field(default_factory=list)

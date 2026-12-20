@@ -363,6 +363,7 @@ def run_agent_investigation(
         facts=final_state.get("facts", {}),
         calculation=calc_obj,
         citations=final_state.get("citations", []),
+        retrieved_clauses=final_state.get("retrieved_clauses", []),
         missing_or_conflicting_fields=final_state.get("missing_or_conflicting_fields", []),
         summary_statements=final_state.get("summary_statements", []),
         route_trace=final_state.get("route_trace", []),

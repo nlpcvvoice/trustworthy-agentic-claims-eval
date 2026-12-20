@@ -9,7 +9,12 @@ if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
 from claims_eval.deepeval_bridge import evaluate_geval_adherence, evaluate_tool_correctness, route_trace_to_tools
-from claims_eval.eval_runner import default_dataset_path, run_evaluation_suite
+from claims_eval.eval_runner import (
+    compute_release_provenance,
+    default_dataset_path,
+    run_evaluation_suite,
+    write_append_only_json,
+)
 from claims_eval.graders import (
     DeterministicGradeResult,
     compute_stratified_metrics,
@@ -147,6 +152,38 @@ class TestGoldenDatasetAndGraders(unittest.TestCase):
     def test_holdout_split_is_locked_during_d5(self):
         with self.assertRaises(ValueError):
             run_evaluation_suite(split="holdout")
+
+    def test_provenance_hashes_and_append_only_write(self):
+        import tempfile
+
+        prov = compute_release_provenance(default_dataset_path())
+        for key in ("git_commit", "lock_hash", "dataset_hash", "prompt_hash"):
+            self.assertTrue(prov.get(key))
+        with tempfile.TemporaryDirectory() as tmpdir:
+            target = os.path.join(tmpdir, "release.json")
+            write_append_only_json(target, {"release": "w1-v1"})
+            with self.assertRaises(FileExistsError):
+                write_append_only_json(target, {"release": "overwrite"})
+
+    def test_baseline_and_workflow_expose_retrieved_clauses_for_judges(self):
+        from claims_eval.baseline import run_baseline_investigation
+        from claims_eval.graph import run_agent_investigation
+        from claims_eval.schemas import ClaimEvidenceInput
+
+        inp = ClaimEvidenceInput(case_id="CASE-001", question="Verify collision payout")
+        b_out = run_baseline_investigation(inp)
+        w_out = run_agent_investigation(
+            inp,
+            summarizer=lambda facts, calc, q, callbacks=None, retrieved_clauses=None: [
+                f"Verified {facts['case_id']} payout {calc['formatted_net_payout']}."
+            ],
+            enable_langfuse=False,
+        )
+        self.assertTrue(len(b_out.retrieved_clauses) >= 1)
+        self.assertEqual(
+            [c["citation_id"] for c in b_out.retrieved_clauses],
+            [c["citation_id"] for c in w_out.retrieved_clauses],
+        )
 
     def test_dev_split_baseline_vs_workflow_offline(self):
         result = run_evaluation_suite(

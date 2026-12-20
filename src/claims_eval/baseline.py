@@ -147,6 +147,7 @@ def run_baseline_investigation(
         facts=facts,
         calculation=calculation_obj,
         citations=citations,
+        retrieved_clauses=[c.model_dump() for c in retrieved],
         route_trace=["load_claim", "validate_claim", "calculate_payout", "retrieve_policy"],
         summary_statements=summary_notes
     )
