@@ -1,5 +1,7 @@
 # Trustworthy Agentic Claims Evaluation Framework
 
+[![CI](https://github.com/nlpcvvoice/trustworthy-agentic-claims-eval/actions/workflows/ci.yml/badge.svg)](https://github.com/nlpcvvoice/trustworthy-agentic-claims-eval/actions/workflows/ci.yml)
+
 An open, verifiable, evaluation-first engineering framework for agentic insurance claims evidence verification and illustrative payout checking.
 
 > **Disclaimer**: All datasets, policy clauses, and claim records are synthetic or illustrative demo data. Outputs are NOT legally binding coverage, denial, or payment decisions.
