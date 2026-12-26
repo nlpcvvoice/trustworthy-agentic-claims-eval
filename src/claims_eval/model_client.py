@@ -62,17 +62,20 @@ def _parse_key_value_or_json(content: str) -> Tuple[Optional[str], Optional[str]
 
     if env_map:
         base_url = (
-            env_map.get("OR_BASE_URL")
+            env_map.get("GEMINI_BASE_URL")
+            or env_map.get("OR_BASE_URL")
             or env_map.get("LLM_BASE_URL")
             or env_map.get("OPENROUTER_BASE_URL")
         )
         api_key = (
-            env_map.get("OR_API_KEY")
+            env_map.get("GEMINI_API_KEY")
+            or env_map.get("OR_API_KEY")
             or env_map.get("LLM_API_KEY")
             or env_map.get("OPENROUTER_API_KEY")
         )
         model_name = (
-            env_map.get("OR_MODEL")
+            env_map.get("GEMINI_MODEL")
+            or env_map.get("OR_MODEL")
             or env_map.get("LLM_MODEL")
             or env_map.get("OPENROUTER_MODEL")
         )
@@ -90,27 +93,37 @@ def _parse_key_value_or_json(content: str) -> Tuple[Optional[str], Optional[str]
 
 def resolve_llm_credentials(preferred: str = "or") -> Tuple[str, str, str]:
     """Resolves (base_url, api_key, model_name) from env vars or external reference/."""
-    env_base = os.environ.get("LLM_BASE_URL") or os.environ.get("OR_BASE_URL")
-    env_key = os.environ.get("LLM_API_KEY") or os.environ.get("OR_API_KEY")
-    env_model = os.environ.get("LLM_MODEL") or os.environ.get("OR_MODEL")
+    env_base = os.environ.get("LLM_BASE_URL") or os.environ.get("GEMINI_BASE_URL") or os.environ.get("OR_BASE_URL")
+    env_key = os.environ.get("LLM_API_KEY") or os.environ.get("GEMINI_API_KEY") or os.environ.get("OR_API_KEY")
+    env_model = os.environ.get("LLM_MODEL") or os.environ.get("GEMINI_MODEL") or os.environ.get("OR_MODEL")
     if env_base and env_key:
-        return env_base.rstrip("/"), env_key.strip(), env_model or "liquid/lfm-3-1.7b:free"
+        return env_base.rstrip("/"), env_key.strip(), env_model or "gemini-3.8-flash"
 
     providers = [
         ("OR.env", "liquid/lfm-3-1.7b:free"),
+        ("gemini-ENV", "gemini-3.8-flash"),
         ("GLM5p3flash", "glm-5.3-flash"),
         ("qwen3p8-27b", "qwen3.8-27b"),
     ]
     pref = preferred.strip().lower()
-    if pref == "glm":
+    if pref == "gemini":
+        providers = [
+            ("gemini-ENV", "gemini-3.8-flash"),
+            ("OR.env", "liquid/lfm-3-1.7b:free"),
+            ("GLM5p3flash", "glm-5.3-flash"),
+            ("qwen3p8-27b", "qwen3.8-27b"),
+        ]
+    elif pref == "glm":
         providers = [
             ("GLM5p3flash", "glm-5.3-flash"),
+            ("gemini-ENV", "gemini-3.8-flash"),
             ("OR.env", "liquid/lfm-3-1.7b:free"),
             ("qwen3p8-27b", "qwen3.8-27b"),
         ]
     elif pref == "qwen":
         providers = [
             ("qwen3p8-27b", "qwen3.8-27b"),
+            ("gemini-ENV", "gemini-3.8-flash"),
             ("OR.env", "liquid/lfm-3-1.7b:free"),
             ("GLM5p3flash", "glm-5.3-flash"),
         ]
