@@ -41,7 +41,8 @@ trustworthy-agentic-claims-eval/
 |   |-- demo_policies/clauses.json  # Synthetic policy clauses with version/state/date metadata
 |   \-- golden_dataset/cases.json   # 24-case golden dataset (12 dev / 12 holdout, SHA-256 hashed)
 |-- deploy/mcp/                     # Non-root Dockerfile & protected Cloud Run checklist
-|-- docs/                           # Evaluation spec, SDK versions, demo script, repro log
+|-- docs/                           # Evaluation spec, ADRs, SDK versions, demo script, repro log
+|   \-- adr/002-agent-or-workflow.md  # W2 decision record: fixed_workflow vs bounded_agent
 |-- portfolio/index.html            # Static public portfolio showcase (no live anon endpoint)
 |-- reports/failure_analysis_v1.md  # D6 dev failure taxonomy and tuning record
 |-- scripts/validate_dataset.py     # Golden dataset structural & hash integrity validator
@@ -81,3 +82,13 @@ RUN_LIVE_SNOWFLAKE_TESTS=1 RUN_LIVE_D3_TESTS=1 RUN_LIVE_D4_RAGAS=1 pytest -q
 ## Release Snapshot (`w1-v1`)
 
 See [`portfolio/index.html`](portfolio/index.html) for the static one-page summary covering stratified denominators, honest holdout findings (`GD-23`, `GD-24`, `GD-12`), fallback behavior, and provenance hashes.
+
+## Week 2 Extensions & Architecture Decision (`w2-v1`)
+
+Week 2 evaluated whether a budget-bounded autonomous tool-calling agent should replace the controlled LangGraph workflow:
+
+- **Bounded Agent & Authorization Gate (`bounded_agent.py`)**: Pure Python loop (`MAX_TOOL_CALLS=2`, `MAX_MODEL_CALLS=3`, `native`/`json_action` modes) with strict Pydantic arg validation, boolean rejection for integer cents, read-only allowlist, and single-case scope isolation enforced before network dispatch.
+- **Trajectory Verification (`trajectory_grader.py`)**: Order-independent trajectory grader reusing dispatcher authorization rules with optional DeepEval scoring and `GD-24` regression coverage.
+- **Langfuse v4 Dataset Parity (`langfuse_experiments.py`)**: Syncs `dev`-only items to self-hosted Langfuse v4, checks local-vs-platform parity, and logs `w2-exp` Snowflake audit rows.
+- **Repeatability & 3-Way Comparison (`repeatability.py`, `arch_compare.py`)**: Distinguishes `single_run_success_rate`, `pass@k`, and `pass^k`, and compares `baseline`, `fixed_workflow`, and `bounded_agent` with offline HTML reporting.
+- **Decision**: Keep **`fixed_workflow`** as the default architecture (`6/6` at `9.70s` avg on `1.7B` vs `1/6` `bounded_agent` protocol drift; `gemini-3.8-flash` succeeded at `338.23s`). See [`docs/adr/002-agent-or-workflow.md`](docs/adr/002-agent-or-workflow.md) for full evidence and repeatability metrics (`single_run=94.44%`, `pass@3=100%`, `pass^3=83.33%`).
