@@ -1,0 +1,39 @@
+# VCS, CI, and local tooling
+.git
+.github
+.gitignore
+.pytest_cache
+.deepeval
+__pycache__
+*.py[cod]
+*$py.class
+*.egg-info
+
+# Virtual environments
+.venv
+venv
+Venv
+env
+ENV
+
+# Secrets and local credentials (never enter build context)
+.env
+.env.*
+*.env
+*.token
+*.key
+*.pem
+*.crt
+reference
+
+# Non-runtime docs, tests, reports, and holdout evaluation datasets
+docs
+evals
+portfolio
+reports
+scripts
+tests
+tmp
+data/golden_dataset
+*.md
+*.html

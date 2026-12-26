@@ -11,6 +11,8 @@ from typing import Any, Dict, Optional
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 from claims_eval.money import calculate_illustrative_payout_cents
 from claims_eval.repository import get_default_repository
@@ -20,6 +22,13 @@ from claims_eval.schemas import IllustrativePayout
 SCHEMA_VERSION = "1.0"
 
 mcp = MCPServer("ClaimsEvaluationMCPService")
+
+
+@mcp.custom_route("/healthz", methods=["GET"])
+async def healthz(request: Request) -> JSONResponse:
+    """Minimal liveness probe exposing no credentials or backend metadata."""
+    _ = request
+    return JSONResponse({"status": "ok", "schema_version": SCHEMA_VERSION})
 
 
 @mcp.tool()
