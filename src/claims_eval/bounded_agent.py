@@ -298,7 +298,7 @@ def _parse_json_action_response(content: str) -> Dict[str, Any]:
 def _make_openai_model_step(
     preferred_provider: str,
     timeout_seconds: float,
-    max_tokens: int = 2048,
+    max_tokens: int = 8192,
     tool_mode: str = "native",
 ) -> Tuple[str, ModelStepFn]:
     base_url, api_key, model_name = resolve_llm_credentials(preferred=preferred_provider)
@@ -400,6 +400,7 @@ def run_bounded_agent(
     tool_mode: str = "native",
     max_tool_calls: int = MAX_TOOL_CALLS,
     max_model_calls: int = MAX_MODEL_CALLS,
+    max_tokens: int = 8192,
     timeout_seconds: float = DEFAULT_AGENT_TIMEOUT_SECONDS,
     enable_langfuse: bool = True,
 ) -> BoundedAgentResult:
@@ -421,6 +422,7 @@ def run_bounded_agent(
         model_name, step_fn = _make_openai_model_step(
             preferred_provider=preferred_provider,
             timeout_seconds=timeout_seconds,
+            max_tokens=max_tokens,
             tool_mode=tool_mode,
         )
 
