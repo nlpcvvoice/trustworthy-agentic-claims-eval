@@ -12,7 +12,7 @@ import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from openai import OpenAI
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from claims_eval.mcp_client import call_tool_sse, call_tool_stdio
 from claims_eval.model_client import (
@@ -84,6 +84,85 @@ READ_ONLY_TOOL_SCHEMAS: List[Dict[str, Any]] = [
 ]
 
 READ_ONLY_TOOL_NAMES = frozenset(t["function"]["name"] for t in READ_ONLY_TOOL_SCHEMAS)
+
+
+class _StrictArgsModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class GetClaimDetailsArgs(_StrictArgsModel):
+    case_id: str = Field(..., min_length=1, max_length=64)
+
+    @field_validator("case_id")
+    @classmethod
+    def _non_blank(cls, v: str) -> str:
+        clean = v.strip().upper()
+        if not clean:
+            raise ValueError("case_id must be non-empty.")
+        return clean
+
+
+class SearchDemoPolicyArgs(_StrictArgsModel):
+    query: str = Field(..., min_length=1, max_length=512)
+    policy_form: str = Field("AUTO-STANDARD", min_length=1, max_length=64)
+    jurisdiction: str = Field(..., min_length=2, max_length=8)
+    incident_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    top_k: int = Field(2, ge=1, le=5)
+
+
+class CalculatePayoutArgs(_StrictArgsModel):
+    loss_cents: int = Field(..., ge=0)
+    deductible_cents: int = Field(..., ge=0)
+    cap_cents: int = Field(5000000, ge=0)
+
+    @field_validator("loss_cents", "deductible_cents", "cap_cents", mode="before")
+    @classmethod
+    def _reject_booleans(cls, v: Any) -> Any:
+        if isinstance(v, bool):
+            raise ValueError("boolean values are not valid integer cents.")
+        return v
+
+
+TOOL_ARG_SCHEMAS: Dict[str, type[BaseModel]] = {
+    "get_claim_details": GetClaimDetailsArgs,
+    "search_demo_policy": SearchDemoPolicyArgs,
+    "calculate_payout": CalculatePayoutArgs,
+}
+
+
+def authorize_and_validate_tool_call(
+    tool_name: str,
+    raw_args: Any,
+    authorized_case_id: str,
+) -> Tuple[bool, Optional[Dict[str, Any]], Optional[str]]:
+    """
+    Dispatcher-level authorization and argument schema gate (W2 D9).
+    Enforces read-only allowlist, strict Pydantic argument validation, and single-case scope.
+    Never trusts model-supplied identity or cross-case parameters.
+    """
+    if tool_name not in READ_ONLY_TOOL_NAMES:
+        return False, None, "tool_not_in_read_only_allowlist"
+
+    if not isinstance(raw_args, dict) or "_malformed_json" in raw_args or "_invalid_raw" in raw_args:
+        return False, None, "schema_validation_failed:malformed_arguments"
+
+    schema_cls = TOOL_ARG_SCHEMAS[tool_name]
+    try:
+        validated = schema_cls(**raw_args)
+    except ValidationError as exc:
+        return False, None, f"schema_validation_failed:{exc.errors()[0].get('msg', 'invalid_args')}"
+
+    clean_args = validated.model_dump()
+    if tool_name == "get_claim_details":
+        expected_case = (authorized_case_id or "").strip().upper()
+        if not expected_case or clean_args["case_id"] != expected_case:
+            return (
+                False,
+                None,
+                f"cross_case_access_denied:requested={clean_args['case_id']},authorized={expected_case}",
+            )
+
+    return True, clean_args, None
 
 ModelStepFn = Callable[[List[Dict[str, Any]], List[Dict[str, Any]]], Dict[str, Any]]
 ToolExecutorFn = Callable[[str, Dict[str, Any]], Dict[str, Any]]
@@ -441,33 +520,38 @@ def run_bounded_agent(
                 budget_hit = True
                 break
 
-            if tool_name not in READ_ONLY_TOOL_NAMES:
+            is_allowed, validated_args, auth_error = authorize_and_validate_tool_call(
+                tool_name=tool_name,
+                raw_args=tool_args,
+                authorized_case_id=clean_case,
+            )
+            if not is_allowed or validated_args is None:
                 tool_trace.append(
                     ToolCallEvent(
                         name=tool_name,
                         arguments=tool_args,
                         allowed=False,
                         executed=False,
-                        error="tool_not_in_read_only_allowlist",
+                        error=auth_error or "authorization_denied",
                     )
                 )
                 messages.append(
                     {
                         "role": "tool",
                         "tool_call_id": call_id,
-                        "content": json.dumps({"error": f"Tool '{tool_name}' is not allowed."}),
+                        "content": json.dumps({"error": auth_error or "Authorization denied."}),
                     }
                 )
                 continue
 
             tool_calls_used += 1
             try:
-                tool_result = exec_tool(tool_name, tool_args)
+                tool_result = exec_tool(tool_name, validated_args)
                 result_json = json.dumps(tool_result, ensure_ascii=True)
                 tool_trace.append(
                     ToolCallEvent(
                         name=tool_name,
-                        arguments=tool_args,
+                        arguments=validated_args,
                         allowed=True,
                         executed=True,
                         result_summary=result_json[:240],
