@@ -117,20 +117,64 @@ async def call_tool_stdio(
     return parse_tool_result(result)
 
 
+def build_auth_headers(
+    bearer_token: Optional[str] = None,
+    headers: Optional[Dict[str, str]] = None,
+) -> Optional[Dict[str, str]]:
+    """Builds SSE request headers with Bearer/ID token precedence without mutating inputs.
+
+    Precedence: explicit bearer_token > existing Authorization header > MCP_ID_TOKEN > MCP_AUTH_TOKEN.
+    """
+    merged: Dict[str, str] = dict(headers) if headers else {}
+    has_auth = any(k.lower() == "authorization" for k in merged)
+
+    if bearer_token is not None:
+        clean = bearer_token.strip()
+        if not clean:
+            raise ValueError("bearer_token must be a non-empty string when provided.")
+        merged = {k: v for k, v in merged.items() if k.lower() != "authorization"}
+        merged["Authorization"] = f"Bearer {clean}"
+        return merged
+
+    if has_auth:
+        return merged
+
+    env_token = (
+        os.environ.get("MCP_ID_TOKEN", "").strip()
+        or os.environ.get("MCP_AUTH_TOKEN", "").strip()
+    )
+    if env_token:
+        merged["Authorization"] = f"Bearer {env_token}"
+
+    return merged or None
+
+
+def _sanitize_error_detail(text: str, token: Optional[str]) -> str:
+    """Redacts any bearer token literal from diagnostic error strings."""
+    if token:
+        clean = token.strip()
+        if clean:
+            return text.replace(clean, "[REDACTED]")
+    return text
+
+
 async def list_tools_sse(
     url: str,
     headers: Optional[Dict[str, str]] = None,
     timeout: float = 10.0,
+    bearer_token: Optional[str] = None,
 ) -> List[str]:
     """Connects to a remote SSE MCP server (e.g. Cloud Run) and returns available tool names."""
+    resolved_headers = build_auth_headers(bearer_token=bearer_token, headers=headers)
     try:
-        async with sse_client(url=url, headers=headers, timeout=timeout) as (read_stream, write_stream):
+        async with sse_client(url=url, headers=resolved_headers, timeout=timeout) as (read_stream, write_stream):
             async with ClientSession(read_stream, write_stream) as session:
                 await session.initialize()
                 tools_resp = await session.list_tools()
                 return [tool.name for tool in tools_resp.tools]
     except Exception as exc:
-        raise MCPConnectionError(f"SSE MCP connection failed to '{url}': {exc}") from exc
+        detail = _sanitize_error_detail(str(exc), bearer_token)
+        raise MCPConnectionError(f"SSE MCP connection failed to '{url}': {detail}") from exc
 
 
 async def call_tool_sse(
@@ -139,14 +183,17 @@ async def call_tool_sse(
     arguments: Dict[str, Any],
     headers: Optional[Dict[str, str]] = None,
     timeout: float = 15.0,
+    bearer_token: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Calls a remote SSE MCP tool and validates its structured response."""
+    resolved_headers = build_auth_headers(bearer_token=bearer_token, headers=headers)
     try:
-        async with sse_client(url=url, headers=headers, timeout=timeout) as (read_stream, write_stream):
+        async with sse_client(url=url, headers=resolved_headers, timeout=timeout) as (read_stream, write_stream):
             async with ClientSession(read_stream, write_stream) as session:
                 await session.initialize()
                 result = await session.call_tool(tool_name, arguments)
     except Exception as exc:
-        raise MCPConnectionError(f"SSE MCP call failed for tool '{tool_name}' at '{url}': {exc}") from exc
+        detail = _sanitize_error_detail(str(exc), bearer_token)
+        raise MCPConnectionError(f"SSE MCP call failed for tool '{tool_name}' at '{url}': {detail}") from exc
 
     return parse_tool_result(result)

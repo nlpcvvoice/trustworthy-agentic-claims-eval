@@ -5,14 +5,17 @@ integer-cent payout calculations without duplicating business logic.
 """
 
 import asyncio
+import hmac
 import os
 import sys
 from typing import Any, Dict, Optional
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
+from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 
 from claims_eval.money import calculate_illustrative_payout_cents
 from claims_eval.repository import get_default_repository
@@ -143,14 +146,106 @@ def search_demo_policy(
     }
 
 
+class BearerAuthMiddleware(BaseHTTPMiddleware):
+    """Defense-in-depth constant-time Bearer token guard for SSE endpoints."""
+
+    def __init__(self, app: Any, expected_token: str, require_auth: bool = False):
+        super().__init__(app)
+        self.expected_token = expected_token
+        self.require_auth = require_auth
+
+    async def dispatch(self, request: Request, call_next: Any) -> Response:
+        if request.url.path == "/healthz":
+            return await call_next(request)
+
+        if not self.expected_token:
+            if self.require_auth:
+                return JSONResponse(
+                    {"error": "auth_not_configured"},
+                    status_code=503,
+                )
+            return await call_next(request)
+
+        auth_header = request.headers.get("authorization", "")
+        parts = auth_header.split(" ", 1)
+        if len(parts) != 2 or parts[0].lower() != "bearer":
+            return JSONResponse(
+                {"error": "unauthorized"},
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        presented = parts[1].strip()
+        if not presented or not hmac.compare_digest(presented, self.expected_token):
+            return JSONResponse(
+                {"error": "unauthorized"},
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        return await call_next(request)
+
+
+def _transport_security_from_env() -> Optional[TransportSecuritySettings]:
+    """Builds optional Host allowlist for managed Cloud Run TLS termination."""
+    raw_hosts = os.environ.get("MCP_ALLOWED_HOSTS", "").strip()
+    if not raw_hosts:
+        return None
+    allowed_hosts = [h.strip() for h in raw_hosts.split(",") if h.strip()]
+    if not allowed_hosts:
+        return None
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=allowed_hosts,
+    )
+
+
+def build_sse_app(
+    auth_token: Optional[str] = None,
+    require_auth: Optional[bool] = None,
+) -> Any:
+    """Builds the SSE Starlette app with optional Bearer auth middleware."""
+    resolved_token = (
+        os.environ.get("MCP_AUTH_TOKEN", "").strip()
+        if auth_token is None
+        else auth_token.strip()
+    )
+    resolved_require = (
+        os.environ.get("MCP_REQUIRE_AUTH", "").strip().lower() in ("1", "true", "yes")
+        if require_auth is None
+        else bool(require_auth)
+    )
+    app = mcp.sse_app(
+        host="0.0.0.0",
+        transport_security=_transport_security_from_env(),
+    )
+    if resolved_token or resolved_require:
+        app.add_middleware(
+            BearerAuthMiddleware,
+            expected_token=resolved_token,
+            require_auth=resolved_require,
+        )
+    return app
+
+
 def main() -> None:
     """Entrypoint supporting stdio (default) and SSE (Cloud Run) transports."""
     transport = os.environ.get("MCP_TRANSPORT", "stdio").strip().lower()
     port = int(os.environ.get("PORT", "8080"))
 
     if transport == "sse":
-        print(f"[MCP Server] Starting SSE transport on 0.0.0.0:{port}", file=sys.stderr)
-        asyncio.run(mcp.run_sse_async(host="0.0.0.0", port=port))
+        import uvicorn
+
+        app = build_sse_app()
+        auth_enabled = bool(os.environ.get("MCP_AUTH_TOKEN", "").strip())
+        require_auth = os.environ.get("MCP_REQUIRE_AUTH", "").strip().lower() in ("1", "true", "yes")
+        print(
+            f"[MCP Server] Starting SSE transport on 0.0.0.0:{port} "
+            f"(auth_token_set={auth_enabled}, require_auth={require_auth})",
+            file=sys.stderr,
+        )
+        config = uvicorn.Config(app, host="0.0.0.0", port=port, log_level="info")
+        asyncio.run(uvicorn.Server(config).serve())
     elif transport == "stdio":
         print("[MCP Server] Starting stdio transport", file=sys.stderr)
         mcp.run(transport="stdio")
