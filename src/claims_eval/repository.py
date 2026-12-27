@@ -9,6 +9,11 @@ from abc import ABC, abstractmethod
 from typing import Optional, List, Dict, Any
 
 from claims_eval.schemas import SyntheticClaimRecord
+from claims_eval.snowflake_guard import (
+    DEFAULT_READONLY_ROLE,
+    execute_read_only,
+    validate_role_policy,
+)
 
 class ClaimRepository(ABC):
     """Abstract Repository interface for accessing claim records."""
@@ -74,11 +79,12 @@ class SnowflakeClaimRepository(ClaimRepository):
         if self._conn is not None:
             return self._conn
         import snowflake.connector
+        role = validate_role_policy(self.config.get("role", DEFAULT_READONLY_ROLE))
         self._conn = snowflake.connector.connect(
             account=self.config["account"],
             user=self.config["user"],
             password=self.token,
-            role=self.config.get("role", "ACCOUNTADMIN"),
+            role=role,
             warehouse=self.config.get("warehouse", os.environ.get("SNOWFLAKE_WAREHOUSE", "ENTERPRISE_AI_WH")),
             database=self.config.get("database", os.environ.get("SNOWFLAKE_DATABASE", "ENTERPRISE_AI_DB")),
             schema=self.config.get("schema", os.environ.get("SNOWFLAKE_SCHEMA", "CLAIMS_SCHEMA"))
@@ -109,7 +115,7 @@ class SnowflakeClaimRepository(ClaimRepository):
             FROM V_FRAUD_RISK_ANALYTICS
             WHERE claim_id = %s;
             """
-            cursor.execute(query, (clean_id,))
+            execute_read_only(cursor, query, (clean_id,))
             row = cursor.fetchone()
             if not row:
                 return None
@@ -132,7 +138,10 @@ class SnowflakeClaimRepository(ClaimRepository):
         conn = self._connect()
         cursor = conn.cursor()
         try:
-            cursor.execute("SELECT claim_id FROM V_FRAUD_RISK_ANALYTICS ORDER BY claim_id LIMIT 10;")
+            execute_read_only(
+                cursor,
+                "SELECT claim_id FROM V_FRAUD_RISK_ANALYTICS ORDER BY claim_id LIMIT 10;",
+            )
             return [r[0] for r in cursor.fetchall()]
         finally:
             cursor.close()
@@ -230,7 +239,7 @@ def _resolve_snowflake_credentials() -> tuple[dict, str]:
         cfg = {
             "account": env_account,
             "user": env_user,
-            "role": os.environ.get("SNOWFLAKE_ROLE", "ACCOUNTADMIN"),
+            "role": validate_role_policy(os.environ.get("SNOWFLAKE_ROLE", DEFAULT_READONLY_ROLE)),
             "warehouse": os.environ.get("SNOWFLAKE_WAREHOUSE", "ENTERPRISE_AI_WH"),
             "database": os.environ.get("SNOWFLAKE_DATABASE", "ENTERPRISE_AI_DB"),
             "schema": os.environ.get("SNOWFLAKE_SCHEMA", "CLAIMS_SCHEMA"),

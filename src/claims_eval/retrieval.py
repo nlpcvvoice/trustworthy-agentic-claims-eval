@@ -12,6 +12,11 @@ from collections import Counter
 from typing import Dict, List, Optional
 
 from claims_eval.repository import _resolve_snowflake_credentials
+from claims_eval.snowflake_guard import (
+    DEFAULT_READONLY_ROLE,
+    execute_read_only,
+    validate_role_policy,
+)
 from claims_eval.schemas import PolicyClause, RetrievedPolicyClause
 
 
@@ -122,11 +127,12 @@ class PolicyRetriever:
         import snowflake.connector
 
         cfg, tok = _resolve_snowflake_credentials()
+        role = validate_role_policy(cfg.get("role", DEFAULT_READONLY_ROLE))
         conn = snowflake.connector.connect(
             account=cfg["account"],
             user=cfg["user"],
             password=tok,
-            role=cfg.get("role", "ACCOUNTADMIN"),
+            role=role,
             warehouse=cfg.get("warehouse", os.environ.get("SNOWFLAKE_WAREHOUSE", "ENTERPRISE_AI_WH")),
             database=cfg.get("database", os.environ.get("SNOWFLAKE_DATABASE", "ENTERPRISE_AI_DB")),
             schema=cfg.get("schema", os.environ.get("SNOWFLAKE_SCHEMA", "CLAIMS_SCHEMA")),
@@ -143,7 +149,11 @@ class PolicyRetriever:
               AND UPPER(JURISDICTION) = %s
               AND %s BETWEEN EFFECTIVE_FROM AND EFFECTIVE_TO;
             """
-            cursor.execute(query, (policy_form.upper(), jurisdiction.upper(), incident_date))
+            execute_read_only(
+                cursor,
+                query,
+                (policy_form.upper(), jurisdiction.upper(), incident_date),
+            )
             return [
                 PolicyClause(
                     document_id=row[0],
